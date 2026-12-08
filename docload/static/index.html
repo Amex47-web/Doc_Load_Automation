@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doc Load Automation</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1d2430; --muted:#667085; --line:#e4e7ec; --accent:#1f6feb; --amber:#fff4d6; --green:#e3f6e5; --red:#fde8e8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; background:var(--card); border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0 auto 0 0; }
+  main { display:grid; grid-template-columns: minmax(320px, 1fr) 2fr; gap:16px; padding:16px 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; overflow:auto; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  tr.doc { cursor:pointer; } tr.doc:hover, tr.doc.sel { background:#eef4ff; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:var(--line); }
+  .pill.done { background:var(--green); } .pill.failed { background:var(--red); } .pill.processing { background:var(--amber); }
+  .muted { color:var(--muted); }
+  .summary { white-space:pre-wrap; }
+  .warn { background:var(--amber); padding:6px 10px; border-radius:6px; margin:4px 0; }
+  button, input[type=text], select { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  button { background:var(--accent); color:#fff; border-color:var(--accent); cursor:pointer; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  a { color:var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Doc Load Automation</h1>
+  <form id="upload" class="row">
+    <input type="file" id="file" accept="application/pdf" required>
+    <label><input type="checkbox" id="route"> email department</label>
+    <button type="submit">Upload PDF</button>
+  </form>
+  <span id="msg" class="muted"></span>
+</header>
+<main>
+  <div>
+    <section>
+      <h2>Documents</h2>
+      <div class="row">
+        <select id="dept"><option value="">All departments</option></select>
+        <button type="button" id="refresh">Refresh</button>
+      </div>
+      <table><thead><tr><th>File</th><th>Department</th><th>Status</th></tr></thead><tbody id="docs"></tbody></table>
+    </section>
+    <section style="margin-top:16px">
+      <h2>Deadlines in the next 30 days</h2>
+      <table><thead><tr><th>Date</th><th>Document</th><th>Page</th></tr></thead><tbody id="deadlines"></tbody></table>
+    </section>
+  </div>
+  <section id="detail"><p class="muted">Select a document to see its summary, deadlines and amounts.</p></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+async function api(path, opts) { const r = await fetch(path, opts); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText); return r.json(); }
+
+let selected = null;
+
+async function loadDocs() {
+  const dept = $("dept").value;
+  const docs = await api("/documents" + (dept ? "?department=" + encodeURIComponent(dept) : ""));
+  const body = $("docs"); body.replaceChildren();
+  const depts = new Set([...$("dept").options].map(o => o.value));
+  for (const d of docs) {
+    const tr = el("tr", null, "doc" + (d.doc_id === selected ? " sel" : ""));
+    tr.append(el("td", d.filename), el("td", d.department || "—"));
+    const st = el("td"); st.append(el("span", d.status, "pill " + d.status)); tr.append(st);
+    tr.onclick = () => showDoc(d.doc_id);
+    body.append(tr);
+    if (d.department && !depts.has(d.department)) { depts.add(d.department); $("dept").append(new Option(d.department, d.department)); }
+  }
+  if (!docs.length) { const tr = el("tr"); const td = el("td", "No documents yet.", "muted"); td.colSpan = 3; tr.append(td); body.append(tr); }
+  const dl = await api("/deadlines?days=30"); const tb = $("deadlines"); tb.replaceChildren();
+  for (const f of dl) { const tr = el("tr"); tr.append(el("td", f.date_iso), el("td", f.filename), el("td", f.page)); tr.title = f.context; tb.append(tr); }
+  if (!dl.length) { const tr = el("tr"); const td = el("td", "None found.", "muted"); td.colSpan = 3; tr.append(td); tb.append(tr); }
+}
+
+async function showDoc(id) {
+  selected = id; loadDocs();
+  const d = await api("/documents/" + id);
+  const box = $("detail"); box.replaceChildren();
+  box.append(el("h2", d.filename));
+  const meta = [`Department: ${d.department || "—"}` + (d.confidence != null ? ` (${Math.round(d.confidence * 100)}%)` : ""),
+                `Language: ${d.language || "—"}`, `Pages: ${d.page_count ?? "—"}`, `Source: ${d.source}` + (d.sender ? ` from ${d.sender}` : "")];
+  box.append(el("p", meta.join(" · "), "muted"));
+  if (d.error) box.append(el("div", "Error: " + d.error, "warn"));
+  for (const w of d.warnings || []) box.append(el("div", w, "warn"));
+  const links = el("div", null, "row");
+  const orig = el("a", "Original PDF"); orig.href = `/documents/${id}/original`; orig.target = "_blank"; links.append(orig);
+  if (d.highlighted_path) { const h = el("a", "Highlighted PDF"); h.href = `/documents/${id}/highlighted`; h.target = "_blank"; links.append(h); }
+  box.append(links);
+
+  box.append(el("h2", "Summary"));
+  box.append(el("div", d.summary_md || (d.status === "processing" ? "Processing…" : "No summary."), "summary"));
+
+  for (const [kind, title] of [["deadline", "Deadlines"], ["financial", "Amounts"]]) {
+    const items = (d.findings || []).filter(f => f.kind === kind);
+    box.append(el("h2", `${title} (${items.length})`));
+    if (!items.length) continue;
+    const t = el("table"); const hd = el("tr"); hd.append(el("th", "Page"), el("th", kind === "deadline" ? "Date" : "Amount"), el("th", "Context")); t.append(hd);
+    for (const f of items) { const tr = el("tr"); tr.append(el("td", f.page), el("td", f.value + (f.date_iso ? ` (${f.date_iso})` : "")), el("td", f.context)); t.append(tr); }
+    box.append(t);
+  }
+
+  if (d.indexed) {
+    box.append(el("h2", "Ask a question"));
+    const form = el("form", null, "row"); const q = el("input"); q.type = "text"; q.placeholder = "Question in English or Malayalam"; q.style.flex = "1";
+    const b = el("button", "Ask"); const ans = el("div", null, "summary");
+    form.append(q, b); box.append(form, ans);
+    form.onsubmit = async (e) => {
+      e.preventDefault(); ans.textContent = "Thinking…";
+      try { const r = await api(`/documents/${id}/ask`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question: q.value }) });
+            ans.textContent = r.answer; } catch (err) { ans.textContent = "Error: " + err.message; }
+    };
+  }
+  if (d.status === "processing") setTimeout(() => selected === id && showDoc(id), 4000);
+}
+
+$("upload").onsubmit = async (e) => {
+  e.preventDefault();
+  const fd = new FormData(); fd.append("file", $("file").files[0]);
+  $("msg").textContent = "Uploading…";
+  try { const r = await api("/documents?route=" + $("route").checked, { method: "POST", body: fd });
+        $("msg").textContent = r.already_exists ? "Already processed." : "Processing started."; showDoc(r.doc_id); }
+  catch (err) { $("msg").textContent = "Upload failed: " + err.message; }
+};
+$("refresh").onclick = loadDocs; $("dept").onchange = loadDocs;
+loadDocs();
+</script>
+</body>
+</html>

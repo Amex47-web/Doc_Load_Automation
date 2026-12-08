@@ -1,0 +1,10 @@
+.env
+.venv
+data
+archive
+notebooks
+pdfs
+tests
+**/__pycache__
+.pytest_cache
+.git

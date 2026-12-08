@@ -1,0 +1,20 @@
+# Runtime dependencies (tested with Python 3.11).
+# System packages also needed: Tesseract OCR with English and Malayalam data
+#   macOS:  brew install tesseract tesseract-lang
+#   Ubuntu: apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-mal
+pymupdf==2.2
+pytesseract==0.3.13
+pillow==13.0.0
+spacy==3.8.18
+en_core_web_md @ https://github.com/explosion/spacy-models/releases/download/en_core_web_md-3.8.0/en_core_web_md-3.8.0-py3-none-any.whl
+torch==2.15.0
+transformers==5.27.0
+sentence-transformers==6.3.0
+pinecone==10.3.0
+google-genai==3.8.0
+pydantic==2.14.4
+python-dotenv==1.2.4
+dateparser==1.5.1
+fastapi==0.165.2
+uvicorn[standard]==0.56.0
+python-multipart==0.0.34
