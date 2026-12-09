@@ -10,6 +10,7 @@ en_core_web_md @ https://github.com/explosion/spacy-models/releases/download/en_
 torch==2.15.0
 transformers==5.27.0
 sentence-transformers==6.3.0
+peft==0.22.0                 # loads the IndicBERT-v3 classifier's LoRA adapter
 pinecone==10.3.0
 google-genai==3.8.0
 pydantic==2.14.4

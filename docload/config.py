@@ -58,6 +58,8 @@ class Settings:
     classifier_model: str = field(
         default_factory=lambda: _env("CLASSIFIER_MODEL", str(PROJECT_ROOT / "models" / "department_classifier"))
     )
+    # Weights dtype for an IndicBERT-v3 classifier: auto = bfloat16 on GPU, float32 on CPU.
+    classifier_dtype: str = field(default_factory=lambda: _env("CLASSIFIER_DTYPE", "auto"))
     departments: list[str] = field(
         default_factory=lambda: [d.strip() for d in _env("DEPARTMENTS", ",".join(DEFAULT_DEPARTMENTS)).split(",")]
     )

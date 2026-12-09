@@ -1,0 +1,6 @@
+# Fine-tuning the department classifier (python -m docload.train_classifier).
+# Needs an NVIDIA GPU; see README "Training the department classifier".
+-r requirements.txt
+accelerate==1.16.0
+# Only for --load-in-4bit (QLoRA on 12-16 GB GPUs):
+bitsandbytes==0.50.2

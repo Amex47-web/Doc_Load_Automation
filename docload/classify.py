@@ -36,18 +36,30 @@ def _load():
             f"Classifier model not found at '{source}'. Put the fine-tuned model there "
             "or set CLASSIFIER_MODEL to its path / Hugging Face id."
         )
+    device = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
+
+    from . import indicbert
+
+    if indicbert.is_indicbert_classifier(source):
+        # Trained with `python -m docload.train_classifier` (IndicBERT-v3 + LoRA + head).
+        try:
+            tokenizer, model, labels, max_length = indicbert.load_classifier(source, device, settings.classifier_dtype)
+        except Exception as exc:
+            raise ClassifierUnavailable(f"Could not load IndicBERT classifier '{source}': {exc}") from exc
+        log.info("Loaded IndicBERT-v3 classifier from %s on %s with labels %s", source, device, labels)
+        return tokenizer, model, device, labels, max_length
+
     try:
         tokenizer = AutoTokenizer.from_pretrained(source)
         model = AutoModelForSequenceClassification.from_pretrained(source)
     except Exception as exc:
         raise ClassifierUnavailable(f"Could not load classifier '{source}': {exc}") from exc
 
-    device = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
     model.to(device).eval()
 
     labels = _labels(model.config.id2label, model.config.num_labels, settings.departments)
     log.info("Loaded classifier from %s on %s with labels %s", source, device, labels)
-    return tokenizer, model, device, labels
+    return tokenizer, model, device, labels, 256
 
 
 def _labels(id2label: dict, num_labels: int, fallback: list[str]) -> list[str]:
@@ -77,16 +89,16 @@ def classify_chunks(chunks: list[str], batch_size: int = 16) -> Classification:
     """Classify a document from its chunks by averaging class probabilities."""
     import torch
 
-    tokenizer, model, device, labels = _load()
+    tokenizer, model, device, labels, max_length = _load()
     if not chunks:
         return Classification("Unknown", 0.0)
 
     totals = torch.zeros(len(labels))
     for start in range(0, len(chunks), batch_size):
         batch = chunks[start : start + batch_size]
-        inputs = tokenizer(batch, padding=True, truncation=True, max_length=256, return_tensors="pt").to(device)
+        inputs = tokenizer(batch, padding=True, truncation=True, max_length=max_length, return_tensors="pt").to(device)
         with torch.no_grad():
-            probs = torch.softmax(model(**inputs).logits, dim=-1).cpu()
+            probs = torch.softmax(model(**inputs).logits.float(), dim=-1).cpu()
         totals += probs.sum(dim=0)
 
     mean = totals / len(chunks)
